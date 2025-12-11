@@ -7,16 +7,16 @@ import uvicorn
 
 app = FastAPI(title="Fauna Classification API")
 
-# 1. Enable CORS (So your React Frontend can talk to this Backend)
+# 1. Enable CORS 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, specify ["http://localhost:3000"]
+    allow_origins=["*"],  
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# 2. Initialize the Model Manager (Global Singleton)
+# 2. Initialize the Model Manager
 manager = ModelManager()
 
 @app.get("/")
@@ -26,15 +26,15 @@ def health_check():
 @app.post("/predict")
 async def predict_endpoint(
     file: UploadFile = File(...),
-    task: str = Form(...),       # "species", "conservation", or "type"
-    model_name: str = Form(...)  # e.g., "ViT Transformer", "ResNet50"
+    task: str = Form(...),       
+    model_name: str = Form(...)  
 ):
     # Validate Image
     if file.content_type not in ["image/jpeg", "image/png", "image/jpg"]:
         raise HTTPException(status_code=400, detail="Invalid file type. Please upload a JPEG or PNG.")
 
     try:
-        # Read Bytes -> PIL Image
+        
         contents = await file.read()
         image = Image.open(io.BytesIO(contents)).convert("RGB")
         
@@ -50,6 +50,29 @@ async def predict_endpoint(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+
+@app.post("/predict_all")
+async def predict_all(
+    file: UploadFile = File(...),
+    species_model: str = Form(...),
+    conservation_model: str = Form(...),
+    type_model: str = Form(...)
+):
+ 
+    image_data = await file.read()
+    image = Image.open(io.BytesIO(image_data)).convert("RGB")
+    
+    
+    species_result = manager.predict(image,  "species", species_model,)
+    conservation_result = manager.predict(image, "conservation", conservation_model)
+    type_result = manager.predict(image,  "type", type_model)
+
+    return {
+        "species": species_result,
+        "conservation": conservation_result,
+        "type": type_result
+    }
+
 if __name__ == "__main__":
-    # Run with: python main.py
     uvicorn.run(app, host="0.0.0.0", port=8000)

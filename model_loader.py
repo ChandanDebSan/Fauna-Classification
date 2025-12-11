@@ -7,7 +7,7 @@ import timm
 import wikipediaapi
 from PIL import Image
 
-# TensorFlow / Keras Imports
+
 import tensorflow as tf
 from tensorflow.keras.applications import ResNet50, EfficientNetV2B1
 from tensorflow.keras import layers, models
@@ -16,11 +16,11 @@ from tensorflow.keras.applications.efficientnet_v2 import preprocess_input as pr
 from transformers import AutoModel
 from torchvision import transforms
 
-# --- CONFIGURATION ---
+# CONFIGURATION 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-BASE_PATH = os.path.dirname(os.path.abspath(__file__)) # robust path handling
+BASE_PATH = os.path.dirname(os.path.abspath(__file__))
 
-# --- HELPER CLASSES & FUNCTIONS ---
+# HELPER CLASSES & FUNCTIONS
 
 class DinoV2ForImageClassification(nn.Module):
     def __init__(self, num_classes):
@@ -50,30 +50,29 @@ def robust_load_weights(model, checkpoint_path, device):
     """Replaces st.error with print/logging for Backend"""
     full_path = os.path.join(BASE_PATH, checkpoint_path)
     if not os.path.exists(full_path):
-        print(f"❌ Checkpoint not found: {full_path}")
+        print(f"Checkpoint not found: {full_path}")
         return model
 
     try:
         checkpoint = torch.load(full_path, map_location=device)
         state_dict = checkpoint.get('model_state_dict', checkpoint)
         
-        # Clean keys
+
         clean_state_dict = {}
         for key, value in state_dict.items():
             new_key = key.replace("_orig_mod.", "")
             clean_state_dict[new_key] = value
 
-        # Try strict load, fall back to partial
         try:
             model.load_state_dict(clean_state_dict, strict=True)
         except RuntimeError:
-            print(f"⚠️ Partial weights loaded for {checkpoint_path}")
+            print(f"Partial weights loaded for {checkpoint_path}")
             filtered_dict = {k: v for k, v in clean_state_dict.items() 
                              if not k.startswith(('head.', 'fc.', 'classifier.'))}
             model.load_state_dict(filtered_dict, strict=False)
             
     except Exception as e:
-        print(f"❌ Critical error loading {checkpoint_path}: {e}")
+        print(f"Critical error loading {checkpoint_path}: {e}")
     
     return model
 
@@ -94,7 +93,7 @@ def get_animal_description(animal_name):
         return "Could not reach Wikipedia."
 
 
-# --- MAIN MODEL MANAGER ---
+# MAIN MODEL MANAGER 
 
 class ModelManager:
     def __init__(self):
@@ -112,7 +111,6 @@ class ModelManager:
         if os.path.exists(full_path):
             checkpoint = torch.load(full_path, map_location=DEVICE)
             state_dict = checkpoint.get('model_state_dict', checkpoint)
-            # (Insert your clean_state_dict logic here if needed)
             model.load_state_dict(state_dict, strict=False)
         else:
             print(f"Warning: Checkpoint not found at {full_path}")
@@ -128,7 +126,7 @@ class ModelManager:
         print(f"Loading {key}...")
         model = None
 
-        # --- SPECIES MODELS ---
+        # SPECIES MODELS 
         if task == "species":
             if model_name == "ViT Transformer":
                 species_classes = len(self.species_labels)
@@ -164,9 +162,8 @@ class ModelManager:
                 return model
             
 
-        # --- CONSERVATION MODELS ---
+        # CONSERVATION MODELS
         elif task == "conservation":
-            # Add your conservation loading logic here...
             if model_name == "ViT Transformer":
                 model_status = timm.create_model("vit_base_patch16_224", pretrained=False, num_classes=len(self.status_labels))
                 status_ckpt = r"model/vit_conserv.pth"
@@ -260,6 +257,7 @@ class ModelManager:
                         model.load_weights(weights_path, by_name=True, skip_mismatch=True)
 
                     return model
+        #TYPE MODEL
         elif task == "type":
             if model_name == "VIT Transformer":
                 type_model = timm.create_model("vit_base_patch16_224", pretrained=False, num_classes=len(self.type_labels))
@@ -339,13 +337,13 @@ class ModelManager:
         confidence = 0.0
 
         try:
-            # ======================================================
-            # BRANCH 1: PYTORCH INFERENCE (ViT, Swin, Dino)
-            # ======================================================
+
+            # FOR PYTORCH INFERENCE (ViT, Swin, Dino)
+
             if isinstance(model, torch.nn.Module):
                 img_resized = image.resize((224, 224))
                 
-                # A. DINOv2 Special Preprocessing
+                # DINOv2 Special Preprocessing
                 if "Dino" in model_name:
                     transform = transforms.Compose([
                         transforms.ToTensor(),
@@ -355,7 +353,7 @@ class ModelManager:
                     with torch.no_grad():
                         logits = model(pixel_values=tensor)
                 
-                # B. Standard PyTorch Preprocessing (ViT, Swin)
+                # Preprocessing (ViT, Swin)
                 else:
                     img_array = np.array(img_resized)
                     # Convert HWC to CHW and Normalize
@@ -369,35 +367,28 @@ class ModelManager:
                 idx = torch.argmax(logits, dim=1).item()
                 confidence = probs[0][idx].item()
 
-            # ======================================================
-            # BRANCH 2: TENSORFLOW / KERAS INFERENCE (ResNet, EffNet)
-            # ======================================================
+            # FOR TENSORFLOW / KERAS INFERENCE (ResNet, EffNet)
             else:
-                # Keras expects (Batch, Height, Width, Channels)
+                # Keras (Batch, Height, Width, Channels)
                 target_size = (244, 244) if "EfficientNet" in model_name else (224, 224)
                 img_resized = image.resize(target_size)
                 img_array = np.expand_dims(np.array(img_resized), axis=0)
 
-                # Conditional Preprocessing based on Model Type
+                
                 if "ResNet" in model_name:
-                    # Use the imported preprocess_resnet function
                     img_proc = preprocess_resnet(img_array.copy())
                 elif "EfficientNet" in model_name:
-                    # Use the imported preprocess_effv2 function
                     img_proc = preprocess_effv2(img_array.copy())
                 else:
-                    # Default normalization for custom models
                     img_proc = img_array.astype('float32') / 255.0
 
+                
                 # Run Inference
                 pred = model.predict(img_proc, verbose=0)
-                idx = np.argmax(pred)
-                confidence = float(np.max(pred))
+                idx = int(np.argmax(pred))  
+                confidence = float(np.max(pred)) 
 
-            # ======================================================
-            # 3. RESULT MAPPING & WIKIPEDIA
-            # ======================================================
-            
+            #RESULT MAPPING & WIKIPEDIA
             # Select correct label set based on task
             label_map = {}
             if task == "species": 
@@ -419,5 +410,5 @@ class ModelManager:
 
         except Exception as e:
             import traceback
-            traceback.print_exc() # Print full error to console for debugging
+            traceback.print_exc() 
             return {"error": f"Prediction Error: {str(e)}"}
